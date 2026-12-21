@@ -1,0 +1,17 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/wp-env.json",
+	"core": "WordPress/WordPress#7.2-branch",
+	"phpVersion": "8.3",
+	"mappings": {
+		"wp-content/plugins/godio-import": "."
+	},
+	"lifecycleScripts": {
+		"afterStart": "npx wp-env run --config=.wp-env.test.json cli wp core update-db && npx wp-env run --config=.wp-env.test.json cli wp plugin install plugin-check --activate && npx wp-env run --config=.wp-env.test.json cli wp plugin activate godio-import"
+	},
+	"port": 8889,
+	"testsEnvironment": false,
+	"config": {
+		"WP_DEBUG": true,
+		"SCRIPT_DEBUG": true
+	}
+}

@@ -1,0 +1,285 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        types:
+            [
+                opened,
+                synchronize,
+                reopened,
+                edited,
+                ready_for_review,
+                labeled,
+                unlabeled,
+            ]
+    workflow_dispatch:
+
+# Pull requests share one group per ref so a new push cancels the outdated run.
+# Every other event (pushes to main, dispatches) gets its own group per commit,
+# so each merge commit on main is verified completely and never displaced.
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+    contents: read
+
+env:
+    NODE_VERSION: '24.22.3'
+
+jobs:
+    changes:
+        name: Classify changes
+        runs-on: ubuntu-24.04
+        outputs:
+            classification: ${{ steps.classify.outputs.classification }}
+        steps:
+            - name: Check out repository and comparison history
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+            - name: Classify complete PR diff
+              id: classify
+              run: node scripts/classify-changes.mjs
+
+    docs:
+        name: Documentation
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+            - name: Install locked JavaScript dependencies
+              run: npm ci
+            # Only wp-plugin-base itself has these directories; init removes them.
+            - name: Verify the raw template and its initialization
+              if: hashFiles('template-tests/**') != ''
+              run: npm run check:docs && npm run format:check && node --test template-tests/*.test.mjs
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Validate Markdown, links, anchors and traceability
+              run: npm run check:docs
+            - name: Test CI classification, gate and delivery contracts
+              run: npm run test:ci
+
+    metadata:
+        name: Metadata delivery checks
+        needs: changes
+        if: needs.changes.outputs.classification == 'metadata'
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+            - name: Install locked JavaScript dependencies
+              run: npm ci
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Verify versions and metadata
+              run: npm run check:versions
+            - name: Load plugin configuration
+              run: node scripts/lib/print-github-env.mjs
+            - name: Build production package
+              run: npm run plugin:zip
+            - name: Verify package contents and checksum
+              run: npm run check:package
+
+    build-and-version:
+        name: Build and version
+        needs: changes
+        if: needs.changes.outputs.classification == 'full'
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+            - name: Install JavaScript dependencies
+              run: npm ci
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Install PHP dependencies
+              run: npm run composer:install
+            - name: Run formatting, lint, tests, translations and build
+              run: npm run check
+            - name: Verify versions agree
+              run: npm run check:versions
+
+    php:
+        name: PHP ${{ matrix.php }}
+        needs: changes
+        if: needs.changes.outputs.classification == 'full'
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                php: ['8.0', '8.3']
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Set up PHP
+              uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: ${{ matrix.php }}
+                  coverage: none
+                  tools: composer:2.9.5
+            - name: Install Composer dependencies
+              run: composer install --no-interaction --prefer-dist --no-progress
+            - name: Run PHP lint and tests
+              run: composer run lint && composer run test
+
+    javascript:
+        name: JavaScript and CSS
+        needs: changes
+        if: needs.changes.outputs.classification == 'full'
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+            - name: Install JavaScript dependencies
+              run: npm ci
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Run JavaScript, CSS and unit checks
+              run: npm run lint:js && npm run lint:css && npm run test:js
+
+    wordpress:
+        name: WordPress integration, E2E and Plugin Check
+        needs: changes
+        if: needs.changes.outputs.classification == 'full'
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+            - name: Install JavaScript dependencies
+              run: npm ci
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Run WordPress and browser quality gate
+              run: npm run test:local
+
+    wordpress-minimum:
+        name: WordPress minimum integration
+        needs: changes
+        if: needs.changes.outputs.classification == 'full'
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+            - name: Install JavaScript dependencies
+              run: npm ci
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Run E2E against the declared WordPress and PHP minimum
+              run: npm run test:minimum
+
+    ci-artifact:
+        name: Upload CI plugin artifact
+        runs-on: ubuntu-24.04
+        needs:
+            [
+                changes,
+                docs,
+                build-and-version,
+                php,
+                javascript,
+                wordpress,
+                wordpress-minimum,
+            ]
+        if: needs.changes.outputs.classification == 'full'
+        permissions:
+            contents: read
+            actions: write
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+            - name: Install JavaScript dependencies
+              run: npm ci
+            - name: Initialize the template with the example values
+              run: npm run init:example
+            - name: Load plugin configuration
+              run: node scripts/lib/print-github-env.mjs
+            - name: Build production package
+              run: npm run plugin:zip
+            - name: Verify package contents and checksum
+              run: npm run check:package
+            - name: Upload plugin artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: wppb-ci-${{ github.run_id }}
+                  path: |
+                      ${{ env.PACKAGE_ZIP }}
+                      ${{ env.PACKAGE_ZIP }}.sha256
+                  if-no-files-found: error
+                  retention-days: 3
+
+    ci-gate:
+        name: CI gate
+        if: always()
+        needs:
+            [
+                changes,
+                docs,
+                metadata,
+                build-and-version,
+                php,
+                javascript,
+                wordpress,
+                wordpress-minimum,
+                ci-artifact,
+            ]
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+            - name: Require all jobs selected by classification
+              env:
+                  CI_NEEDS: ${{ toJSON(needs) }}
+              run: node scripts/ci-gate.mjs

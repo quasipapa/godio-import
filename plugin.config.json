@@ -1,0 +1,43 @@
+{
+	"$schema": "./template-meta/plugin.config.schema.json",
+	"name": "GoDiO Import",
+	"slug": "godio-import",
+	"textDomain": "godio-import",
+	"namespace": "GODIO_IMPORT",
+	"prefix": "godio_import",
+	"author": "quasipapa",
+	"repo": "quasipapa/godio-import",
+	"license": "GPL-2.0-or-later",
+	"mainFile": "godio-import.php",
+	"readme": "readme.txt",
+	"blockName": "godio-import/example",
+	"i18nUseMap": {
+		"src/edit.jsx": "build/index.js",
+		"src/index.js": "build/index.js",
+		"src/view.js": "build/view.js"
+	},
+	"packageFiles": [
+		"godio-import.php",
+		"readme.txt",
+		"LICENSE",
+		"THIRD_PARTY_NOTICES.md"
+	],
+	"packageDirs": [ "build", "includes", "languages" ],
+	"requiredPackageEntries": [
+		"build/block.json",
+		"build/render.php",
+		"build/index.js",
+		"build/index.asset.php",
+		"build/index.css",
+		"build/view.js",
+		"build/view.asset.php",
+		"build/style-index.css"
+	],
+	"docsRootFiles": [
+		"AGENTS.md",
+		"CHANGELOG.md",
+		"README.md",
+		"SECURITY.md",
+		"THIRD_PARTY_NOTICES.md"
+	]
+}
