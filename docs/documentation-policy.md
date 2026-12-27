@@ -49,7 +49,11 @@ that merely happens to exist is not automatically a requirement.
   the plugin offers such a contract.
 - Site configuration in `operations/` serves website administrators.
 - `development/` contains reproducible setup and contribution procedures.
-- `testing/strategy.md` defines verification layers and their purpose.
+  `development/agent-rules.md` holds the rules for coding agents that apply to
+  every plugin; the root `AGENTS.md` holds the plugin's values, its own rules
+  and its exceptions.
+- `testing/strategy.md` defines verification layers, their purpose and the
+  coverage status values.
 - `testing/coverage.md` owns requirement-to-test mapping, coverage status and
   known verification gaps.
 - `testing/automated.md` inventories automated suites and technical limits.
@@ -61,17 +65,42 @@ that merely happens to exist is not automatically a requirement.
 - `roadmap.md` describes desired outcomes and sequencing, not task checklists.
 - `traceability.md` is a navigation index; linked source documents remain
   authoritative.
+- `reading-guide.md` contains the reading paths by role, the sources of truth
+  and links to all documents that the base manages.
+- `index.md` lists the plugin's own documents. It links to the reading guide
+  instead of repeating it.
 - GitHub issues are the actionable backlog, milestones are mutable release
   scope, and GitHub releases are immutable evidence of delivery.
 
 Every other document listed here exists from the start, at least as a short
 skeleton.
 
+A plugin's own kinds of documents, such as agent procedures or a project
+history, get their role in the section "Plugin-specific documents" of the
+[documentation index](index.md), not here: this policy is managed by the base
+and replaced by its upgrades.
+
 ## Single source
 
-Each rule, procedure, interface and decision has exactly one owning document,
-chosen by the document roles above. Other documents give at most a sentence of
-context and link to the owner. A change of the rule is then a one-place edit.
+Each rule, procedure, interface, decision and list of facts (versions,
+alerts, settings, paths) has exactly one owning document, chosen by the
+document roles above. Other documents give at most a sentence of context and
+link to the owner. A change is then a one-place edit.
+
+Before you write such content, search the repository for its key terms, such
+as a package name, an advisory ID or a setting. If an owner exists, change the
+owner and link to it.
+
+When you move content to a new owner, the same change replaces every old copy
+with a link. The new owner and the old copy never ship side by side.
+
+A document of the plugin does not describe what managed files do. It links to
+the managed document that does, because a base upgrade changes the file and its
+managed document together, but never the plugin's description. Managed are the
+workflows, scripts, configuration files and documents listed under `managed` in
+`template-meta/file-classes.json`. The plugin's documents describe only what the
+plugin adds or does differently, such as its own test suites or a deliberate
+local change to a managed file.
 
 Executable configuration, such as workflows, scripts and configuration files,
 is authoritative for what runs. Its owning document describes the contract.
@@ -86,9 +115,8 @@ These are not duplicates:
 - The pull request template is the executable form of the pull request
   questions under [change workflow and ownership](#change-workflow-and-ownership).
 
-When a change would restate a rule that another document owns, link to the
-owner instead. When you find a duplicate, consolidate it into the owning
-document, replace the copies with links and leave dated records unchanged.
+When you find a duplicate, consolidate it into the owning document, replace
+the copies with links and leave dated records unchanged.
 
 ## Stable identifiers
 
@@ -125,6 +153,46 @@ ADR 0004`. Record one decision per ADR so that partial supersession stays rare.
 Do not delete an idea when it is formalized or rejected. Keep a short record and
 link its outcome. Large inactive collections may move to an archive while their
 IDs and anchors remain resolvable.
+
+## Architecture decision records
+
+Each ADR is one file, `architecture/decisions/NNNN-<short-title>.md`, with this
+structure:
+
+```markdown
+---
+scope: project
+---
+
+# ADR NNNN: The decision in one line
+
+- Status: Accepted
+- Date of decision: YYYY-MM-DD
+- Evidence: issues, commits, measurements or the person who decided
+- Affected requirements: [NFR-NNN](../../requirements/quality.md#nfr-nnn)
+
+## Context
+
+The problem, the constraints and the facts known at the date of decision.
+
+## Decision
+
+What applies from now on, precise enough to check a change against it.
+
+## Alternatives considered
+
+- Each alternative and why it was not chosen.
+
+## Consequences
+
+What becomes easier, what becomes harder and which risks remain.
+```
+
+- The status values are defined under [scope and status](#scope-and-status).
+- An ADR that replaces an earlier one, or a part of it, has the additional line
+  `- Supersedes:` after the date, with a link to it.
+- `architecture/overview.md` is the index: it links every ADR by its file name.
+  `npm run check:docs` fails if a link is missing or a number is used twice.
 
 ## Relationship rules
 
@@ -186,8 +254,9 @@ Every pull request answers:
 - Is an architectural decision added or superseded?
 - Does the change affect an idea, roadmap outcome or target release?
 - Do setup, tests, operations or user guidance change?
-- Does the change restate a rule that another document owns? If so, link to the
-  owner instead ([single source](#single-source)).
+- Does the change restate a rule or list that another document owns, or leave
+  an old copy behind? If so, link to the owner instead
+  ([single source](#single-source)).
 - If no documentation changes are needed, why not?
 
 Documentation changes ship with the code or workflow change they describe. A
@@ -220,8 +289,8 @@ a particular release passed them.
 | Idea accepted, rejected or scheduled               | Idea register, roadmap, related requirements and traceability                                               |
 | Issue, milestone or delivery relationship changes  | Traceability and the owning idea, roadmap or requirement entry                                              |
 | Support or security process changes                | Maintenance, SECURITY.md and affected user or release guidance                                              |
-| Document added, moved, renamed or retired          | Documentation index, affected links and document roles in this policy                                       |
-| Document audience or entry point changes           | Role-based reading paths and question-based navigation in index.md                                          |
+| Document added, moved, renamed or retired          | Documentation index, affected links and document roles (this policy or the index)                           |
+| Document audience or entry point changes           | Documentation index; the reading guide changes only in the base                                             |
 | Historical fact corrected                          | Dated record or project history with the correction's source; preserve the original scope and date          |
 | Documentation ownership or validation rules change | This policy, documentation checks and affected contribution guidance                                        |
 
@@ -254,14 +323,16 @@ introduce a second requirement source (e.g. OpenSpec) without a dedicated ADR.
 
 ## Audience and content placement
 
-The index provides reading paths for WordPress editors, WordPress website
-administrators, WordPress theme and integration developers, plugin developers,
-plugin testers, plugin maintainers / release owners and plugin product owners.
-Use these qualified names when identifying an audience. Each path states
-reading priority and links to the owning documents. Document purposes remain
-defined under Document roles; technical content remains in its owning document.
-AI assistance follows the path of the role it performs and the applicable
-repository instructions.
+The [reading guide](reading-guide.md) provides reading paths for WordPress
+editors, WordPress website administrators, WordPress theme and integration
+developers, plugin developers, plugin testers, plugin maintainers / release
+owners and plugin product owners. Use these qualified names when identifying an
+audience. Each path states reading priority and links to the owning documents.
+Document purposes remain defined under Document roles; technical content remains
+in its owning document.
+The [documentation index](index.md) names the plugin's own documents that a role
+needs in addition. AI assistance follows the path of the role it performs and the
+[agent rules](development/agent-rules.md).
 
 Explain editor tasks using visible interface labels in `user/`. Keep code,
 serialized attribute schemas and event payloads in `integrations/`. Architecture

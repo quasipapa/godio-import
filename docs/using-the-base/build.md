@@ -7,7 +7,7 @@ scope: project
 <a id="build-001"></a>
 
 This guide creates a plugin from a release of wp-plugin-base and turns it into
-your own.
+your own. To take an existing plugin onto the base, see [adopt](adopt.md).
 
 ## 1. Create the plugin
 
@@ -79,6 +79,8 @@ All other files are yours.
 
 - Write your requirements with stable IDs in `docs/requirements/` and record
   decisions as ADRs in `docs/architecture/decisions/`.
+- Adapt the quality requirements and manual cases that come with the template,
+  and close the known gaps in `docs/testing/coverage.md` as you add tests.
 - Every change updates the docs in the same commit (`npm run check:docs`).
 - Add tests at the cheapest reliable layer (see
   [test strategy](../testing/strategy.md)): PHPUnit for PHP, Vitest for JS
@@ -94,4 +96,5 @@ npm run test:local   # full gate: wp-env integration, Plugin Check, Playwright, 
 npm run test:minimum # WordPress E2E and Plugin Check on the declared minimum
 ```
 
-Open a PR; the CI gate must be green before merge.
+The [quality gates](../development/workflow.md#quality-gates) explain each
+command. Open a PR; the CI gate must be green before merge.

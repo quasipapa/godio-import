@@ -3,6 +3,12 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectMarkdown } from './markdown-contract.mjs';
 import { loadConfig } from './lib/config.mjs';
+import {
+	baseMinimum,
+	compareVersions,
+	pluginMinimum,
+} from './lib/platform-minimum.mjs';
+import { expectedReadme } from './readme-changelog.mjs';
 import { lint } from 'markdownlint/sync';
 
 const root = resolve( dirname( fileURLToPath( import.meta.url ) ), '..' );
@@ -19,7 +25,8 @@ if ( existsSync( join( root, 'skills' ) ) )
 	roots.push( join( root, 'skills' ) );
 if ( existsSync( join( root, 'template-meta/project' ) ) )
 	roots.push( join( root, 'template-meta/project' ) );
-const files = (
+const errors = [];
+const rootFiles = (
 	config.docsRootFiles ?? [
 		'AGENTS.md',
 		'CHANGELOG.md',
@@ -28,6 +35,15 @@ const files = (
 		'THIRD_PARTY_NOTICES.md',
 	]
 ).map( ( path ) => join( root, path ) );
+const missingRootFiles = rootFiles.filter( ( path ) => ! existsSync( path ) );
+const rootFilesSource = config.docsRootFiles
+	? 'plugin.config.json docsRootFiles'
+	: 'plugin.config.json docsRootFiles (not set, default list)';
+for ( const path of missingRootFiles )
+	errors.push(
+		`${ rootFilesSource }: ${ relative( root, path ) } does not exist`
+	);
+const files = rootFiles.filter( ( path ) => existsSync( path ) );
 
 function collectMarkdown( path ) {
 	if ( ! existsSync( path ) ) {
@@ -65,7 +81,6 @@ const expectedScope = ( file ) => {
 	return null;
 };
 
-const errors = [];
 for ( const file of files ) {
 	const scope = expectedScope( file );
 	if ( ! scope ) continue;
@@ -158,6 +173,25 @@ for ( const file of files ) {
 	}
 }
 
+// A link to one release goes stale with the next one. The rule is in
+// docs/operations/releases.md#links-to-releases.
+const releasesUrl = `https://github.com/${ config.repo }/releases`;
+const releaseLink = new RegExp(
+	`${ releasesUrl.replaceAll( '.', '\\.' ) }/(?:tag|download)/(v\\d[^\\s/)>"'\\]]*)`,
+	'gi'
+);
+let fenced = false;
+for ( const [ index, line ] of ( readIfExists( 'README.md' ) ?? '' )
+	.split( '\n' )
+	.entries() ) {
+	if ( /^\s*(?:```|~~~)/.test( line ) ) fenced = ! fenced;
+	if ( fenced ) continue;
+	for ( const [ , version ] of line.matchAll( releaseLink ) )
+		errors.push(
+			`README.md:${ index + 1 }: links to release ${ version }; link to ${ releasesUrl } instead, which does not go stale`
+		);
+}
+
 const traceabilitySource = readIfExists( 'docs/traceability.md' );
 if ( traceabilitySource ) {
 	for ( const stableId of stableIds.keys() ) {
@@ -222,16 +256,17 @@ function matrixValue( label ) {
 	)?.[ 1 ];
 }
 
-// Compares the version matrix row `label` and each reference with the value
-// of `source`. A message names both places and does not say which one is
-// right: after a base upgrade the plugin's own files are usually the stale ones.
+// Compares the version matrix row `label`, if given, and each reference with
+// the value of `source`. A message names both places and does not say which
+// one is right: after a base upgrade the plugin's own files are usually the
+// stale ones.
 function checkVersion( label, source, expected, references ) {
 	const disagrees = ( name, value ) =>
 		`${ name }: ${ value ?? 'no value' }, but ${ source }: ${
 			expected ?? 'no value'
 		}`;
-	const documented = matrixValue( label );
-	if ( documented !== expected ) {
+	const documented = label && matrixValue( label );
+	if ( label && documented !== expected ) {
 		errors.push(
 			disagrees( `docs/development/versions.md, ${ label }`, documented )
 		);
@@ -261,9 +296,6 @@ const wpEnv = JSON.parse(
 const wpEnvTest = JSON.parse(
 	readFileSync( join( root, '.wp-env.test.json' ), 'utf8' )
 );
-const wpEnvMinimum = JSON.parse(
-	readFileSync( join( root, '.wp-env.minimum.json' ), 'utf8' )
-);
 const ciWorkflow = readFileSync(
 	join( root, '.github/workflows/ci.yml' ),
 	'utf8'
@@ -281,20 +313,40 @@ const composerScript = readFileSync(
 	'utf8'
 );
 const i18nScript = readFileSync( join( root, 'scripts/i18n.sh' ), 'utf8' );
+const declared = pluginMinimum( root );
+const base = baseMinimum( root );
 const pluginHeader = readFileSync(
 	join( root, config.mainFile ?? `${ config.slug }.php` ),
 	'utf8'
 );
 const pluginReadme = readFileSync( join( root, 'readme.txt' ), 'utf8' );
-const qualityRequirements = readIfExists( 'docs/requirements/quality.md' );
-const platformDecision = readIfExists(
-	'docs/architecture/decisions/0002-minimum-wordpress-and-dynamic-rendering.md'
-);
 
-const wordpressMinimum = capture(
-	pluginHeader,
-	/Requires at least:\s*([^\s*]+)/
-);
+// CHANGELOG.md is the only source of the changelog; readme.txt shows the
+// release of its Stable tag (scripts/readme-changelog.mjs).
+try {
+	const changelog = expectedReadme( root );
+	if ( changelog.readme !== changelog.expected ) {
+		errors.push(
+			`readme.txt (== Changelog ==) differs from CHANGELOG.md (## ${ changelog.version }); run npm run changelog:readme`
+		);
+	}
+} catch ( error ) {
+	if ( ! missingRootFiles.includes( error.path ) )
+		errors.push( error.message );
+}
+const qualityRequirements = readIfExists( 'docs/requirements/quality.md' );
+
+// A plugin declares its own minimum, at or above the base's minimum in the
+// managed .wp-env.minimum.json; the minimum lane runs the plugin's.
+function checkAtLeast( source, value, baseSource, baseValue ) {
+	if ( ! value || ! baseValue || compareVersions( value, baseValue ) < 0 ) {
+		errors.push(
+			`${ source }: ${ value ?? 'no value' } is below the base minimum, ${ baseSource }: ${ baseValue ?? 'no value' }`
+		);
+	}
+}
+
+const wordpressMinimum = declared.wordpress;
 const wordpressChecks = [
 	[
 		'readme.txt (Requires at least)',
@@ -310,20 +362,26 @@ if ( qualityRequirements ) {
 		),
 	] );
 }
-if ( platformDecision ) {
-	wordpressChecks.push( [
-		'platform ADR 0002',
-		capture( platformDecision, /Require WordPress ([\d.]+)/ ),
-	] );
-}
 checkVersion(
-	'Supported WordPress minimum',
+	null,
 	'the plugin header (Requires at least)',
 	wordpressMinimum,
 	wordpressChecks
 );
+checkVersion(
+	'Base WordPress minimum',
+	'.wp-env.minimum.json (core)',
+	base.wordpress,
+	[]
+);
+checkAtLeast(
+	'the plugin header (Requires at least)',
+	wordpressMinimum,
+	'.wp-env.minimum.json (core)',
+	base.wordpress
+);
 
-const phpMinimum = minimum( composerJson.require.php );
+const phpMinimum = declared.php;
 const phpChecks = [
 	[
 		'composer.json (config.platform.php)',
@@ -350,17 +408,18 @@ if ( qualityRequirements ) {
 		),
 	] );
 }
-if ( platformDecision ) {
-	phpChecks.push( [
-		'platform ADR 0002',
-		capture( platformDecision, /Require PHP ([\d.]+)/ ),
-	] );
-}
+checkVersion( null, 'composer.json (require.php)', phpMinimum, phpChecks );
 checkVersion(
-	'Supported PHP minimum',
+	'Base PHP minimum',
+	'.wp-env.minimum.json (phpVersion)',
+	base.php,
+	[]
+);
+checkAtLeast(
 	'composer.json (require.php)',
 	phpMinimum,
-	phpChecks
+	'.wp-env.minimum.json (phpVersion)',
+	base.php
 );
 
 const nodeMinimum = minimum( packageJson.engines.node );
@@ -456,25 +515,6 @@ checkVersion(
 	wpEnvTest.phpVersion,
 	[]
 );
-// The minimum lane must run exactly the declared platform minimums.
-checkVersion(
-	'Minimum integration WordPress',
-	'the plugin header (Requires at least)',
-	wordpressMinimum,
-	[
-		[
-			'.wp-env.minimum.json (core)',
-			capture( wpEnvMinimum.core, /#([\d.]+)-branch$/ ),
-		],
-	]
-);
-checkVersion(
-	'Minimum integration PHP',
-	'composer.json (require.php)',
-	phpMinimum,
-	[ [ '.wp-env.minimum.json (phpVersion)', wpEnvMinimum.phpVersion ] ]
-);
-
 const phpMatrix = capture( ciWorkflow, /php:\s*\[([^\]]+)\]/ )
 	?.match( /['"]([^'"]+)['"]/g )
 	?.map( ( value ) => value.slice( 1, -1 ) )
